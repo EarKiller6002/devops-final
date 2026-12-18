@@ -1,0 +1,77 @@
+---
+- name: Deploy DevOps Final Stack
+  hosts: localhost
+  connection: local
+  become: true
+
+  tasks:
+    - name: Check if Docker is installed
+      ansible.builtin.command: docker --version
+      register: docker_check
+      ignore_errors: true
+      changed_when: false
+
+    - name: Install prerequisites for Docker
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+        state: present
+        update_cache: true
+      when: docker_check.rc != 0
+
+    - name: Download Docker installation script
+      ansible.builtin.get_url:
+        url: https://docker.com
+        dest: /tmp/get-docker.sh
+        mode: '0755'
+      when: docker_check.rc != 0
+
+    - name: Install Docker
+      ansible.builtin.command: sh /tmp/get-docker.sh
+      when: docker_check.rc != 0
+
+    - name: Check if docker service exists
+      ansible.builtin.stat:
+        path: /lib/systemd/system/docker.service
+      register: docker_service_file
+
+    - name: Ensure Docker service is started and enabled
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+      when: docker_service_file.stat.exists
+
+    - name: Create Windows-accessible directory for Docker Desktop
+      ansible.builtin.file:
+        path: /mnt/c/devops-final
+        state: directory
+        mode: '0755'
+
+    - name: Link /opt/devops-final to /mnt/c/devops-final
+      ansible.builtin.file:
+        src: /mnt/c/devops-final
+        dest: /opt/devops-final
+        state: link
+        force: true
+
+    - name: Copy docker-compose.yml
+      ansible.builtin.copy:
+        src: ./docker-compose.yml
+        dest: /opt/devops-final/dockercompose.yml
+        mode: '0644'
+
+    - name: Copy prometheus.yml
+      ansible.builtin.copy:
+        src: ./prometheus.yml
+        dest: /opt/devops-final/prometheus.yml
+        mode: '0644'
+
+    - name: Run docker compose up -d
+      ansible.builtin.command: docker compose up -d
+      args:
+        chdir: /home/admin/devops-final
+      become: false
+      register: compose_output
+      changed_when: "'Started' in compose_output.stderr or 'Created' in compose_output.stderr"
